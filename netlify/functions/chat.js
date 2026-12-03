@@ -7,8 +7,8 @@
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
-// Número de tentativas em caso de indisponibilidade temporária (503/429).
-const MAX_ATTEMPTS = 3;
+// Tempo máximo de espera pela API (o Netlify corta a Function por volta de 10s).
+const REQUEST_TIMEOUT_MS = 8000;
 
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
 const PROFILE_LABELS = {
@@ -92,20 +92,20 @@ export default async function handler(req) {
   };
 
   try {
+    // Aborta antes do timeout do Netlify (10s) para devolver erro claro.
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
     let response;
-    // 503/429 costumam ser temporários (alta demanda); tenta novamente antes de falhar.
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+    try {
       response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(geminiPayload),
+        signal: controller.signal,
       });
-
-      if ((response.status === 503 || response.status === 429) && attempt < MAX_ATTEMPTS) {
-        await new Promise((resolve) => setTimeout(resolve, attempt * 800));
-        continue;
-      }
-      break;
+    } finally {
+      clearTimeout(timeoutId);
     }
 
     if (!response.ok) {
@@ -133,6 +133,12 @@ export default async function handler(req) {
 
     return jsonResponse({ result: text });
   } catch (error) {
+    if (error && error.name === "AbortError") {
+      return jsonResponse(
+        { error: "A geração demorou demais para responder. Tente novamente." },
+        504
+      );
+    }
     console.error("Falha ao chamar a API do Gemini:", error);
     return jsonResponse({ error: "Não foi possível contatar a API do Gemini." }, 502);
   }
