@@ -7,6 +7,9 @@
 const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
+// Número de tentativas em caso de indisponibilidade temporária (503/429).
+const MAX_ATTEMPTS = 3;
+
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
 const PROFILE_LABELS = {
   personality: "Personalidade da marca",
@@ -89,25 +92,30 @@ export default async function handler(req) {
   };
 
   try {
-    const response = await fetch(
-      `${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`,
-      {
+    let response;
+    // 503/429 costumam ser temporários (alta demanda); tenta novamente antes de falhar.
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(geminiPayload),
+      });
+
+      if ((response.status === 503 || response.status === 429) && attempt < MAX_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, attempt * 800));
+        continue;
       }
-    );
+      break;
+    }
 
     if (!response.ok) {
       const detail = await response.text();
       console.error("Erro da API do Gemini:", response.status, detail);
-      return jsonResponse(
-        {
-          error: `A API do Gemini retornou um erro (${response.status}).`,
-          detail: detail.slice(0, 500),
-        },
-        502
-      );
+      const friendly =
+        response.status === 503 || response.status === 429
+          ? "O modelo está com alta demanda no momento. Tente novamente em alguns instantes."
+          : `A API do Gemini retornou um erro (${response.status}).`;
+      return jsonResponse({ error: friendly, detail: detail.slice(0, 500) }, 502);
     }
 
     const data = await response.json();
