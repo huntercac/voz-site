@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voz — Assistente de escrita</title>
+  <style>
+    /* ===== 1. Variáveis visuais e estilos gerais ===== */
+    :root {
+      --bg: #f1f6f6;
+      --surface: #ffffff;
+      --surface-soft: #f7fbfb;
+      --text: #132a2e;
+      --muted: #5a7378;
+      --line: #dce8e8;
+      --teal: #0d9488;
+      --teal-dark: #0f766e;
+      --cyan: #0284c7;
+      --gradient-primary: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
+      --gradient-hover: linear-gradient(135deg, #0f766e 0%, #0369a1 100%);
+      --gradient-soft: linear-gradient(135deg, rgba(13, 148, 136, 0.12) 0%, rgba(2, 132, 199, 0.12) 100%);
+      --soft: #e6f2f2;
+      --success: #0d9488;
+      --radius: 16px;
+      --shadow: 0 12px 32px rgba(13, 74, 82, 0.065);
+      --shadow-accent: 0 6px 18px rgba(13, 148, 136, 0.25);
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background:
+        radial-gradient(circle at 12% 0%, rgba(13, 148, 136, 0.08) 0%, transparent 45%),
+        radial-gradient(circle at 92% 15%, rgba(2, 132, 199, 0.08) 0%, transparent 42%),
+        var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
+    }
+    button, textarea, input { font: inherit; }
+    button { cursor: pointer; }
+    button:disabled { cursor: not-allowed; opacity: .45; box-shadow: none !important; }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); }
+    .eyebrow {
+      background: var(--gradient-primary);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: .1em;
+      text-transform: uppercase;
+      display: inline-block;
+    }
+    .btn {
+      border: 1px solid var(--line); border-radius: 10px; padding: 10px 15px;
+      background: white; color: var(--text); font-weight: 650;
+      transition: all .2s ease;
+    }
+    .btn:hover:not(:disabled) { background: var(--soft); border-color: #c2dada; }
+    .btn.primary {
+      background: var(--gradient-primary);
+      border-color: transparent;
+      color: white;
+      box-shadow: var(--shadow-accent);
+    }
+    .btn.primary:hover:not(:disabled) {
+      background: var(--gradient-hover);
+      transform: translateY(-1px);
+      box-shadow: 0 8px 22px rgba(13, 148, 136, 0.32);
+    }
+    .btn.ghost { border-color: transparent; background: transparent; }
+    .btn.small { padding: 7px 11px; font-size: 12px; border-radius: 8px; }
+    .field-label { display:block; font-size: 12px; font-weight: 700; margin: 0 0 8px; color: var(--text); }
+    textarea, input[type="text"] {
+      width: 100%; border: 1px solid #d3e2e2; border-radius: 12px;
+      padding: 13px 14px; background: #fff; color: var(--text);
+      outline: none; line-height: 1.55; resize: vertical;
+      transition: border-color .2s ease, box-shadow .2s ease;
+    }
+    textarea:focus, input:focus {
+      border-color: var(--teal);
+      box-shadow: 0 0 0 3.5px rgba(13, 148, 136, 0.14);
+    }
+    textarea::placeholder, input::placeholder { color: #96aeb2; }
+    .card {
+      background: rgba(255, 255, 255, 0.96);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(214, 230, 230, 0.9);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    /* ===== 2. Estrutura principal: menu lateral + área de trabalho ===== */
+    .app-shell { min-height: 100vh; display: flex; }
+    .sidebar {
+      width: 232px; flex: 0 0 232px;
+      background: linear-gradient(180deg, #ffffff 0%, #f7fbfb 100%);
+      border-right: 1px solid var(--line); padding: 26px 16px;
+      display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+    }
+    .brand { display:flex; align-items:center; gap:11px; padding: 0 10px 34px; font-size:19px; font-weight:800; letter-spacing:-.04em; color: var(--text); }
+    .brand-mark {
+      width:32px; height:32px; display:grid; place-items:center;
+      background: var(--gradient-primary); color:white; border-radius:10px; font-size:15px;
+      box-shadow: 0 4px 12px rgba(13, 148, 136, 0.28);
+    }
+    .nav-label { padding: 0 10px 9px; color:#8ba3a7; font-size:10px; font-weight:800; letter-spacing:.1em; text-transform:uppercase; }
+    .nav { display:grid; gap:6px; }
+    .nav button {
+      border:0; background:transparent; color:#526b70; text-align:left;
+      padding:11px 12px; border-radius:10px; font-weight:600;
+      display:flex; align-items:center; gap:11px;
+      transition: all .18s ease;
+    }
+    .nav button:hover { background: #eaf4f4; color: var(--text); }
+    .nav button.active {
+      background: var(--gradient-soft);
+      color: var(--teal-dark);
+      font-weight: 700;
+      box-shadow: inset 3px 0 0 var(--teal);
+    }
+    .nav-icon { width:18px; text-align:center; font-size:16px; }
+    .sidebar-bottom { margin-top:auto; border-top:1px solid var(--line); padding-top:15px; }
+    .sidebar-note { margin:18px 10px 0; color:#7e979b; font-size:11px; line-height:1.55; }
+    .main { flex:1; min-width:0; padding:32px clamp(18px, 3vw, 42px); }
+    .topbar { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:26px; }
+    .page-title { margin:4px 0 0; font-size:24px; letter-spacing:-.04em; color: var(--text); }
+    .top-meta {
+      color: var(--teal-dark); font-size:12px; font-weight: 600;
+      background: rgba(255, 255, 255, 0.8); padding: 6px 12px;
+      border-radius: 99px; border: 1px solid var(--line);
+    }
+    .workspace { display:grid; grid-template-columns:minmax(300px, .88fr) minmax(360px, 1.12fr); gap:20px; align-items:stretch; }
+    .panel { padding:24px; min-width:0; }
+    .panel-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:20px; }
+    .panel h2 { margin:0; font-size:16px; letter-spacing:-.02em; color: var(--text); }
+    .panel-sub { color:var(--muted); font-size:12px; line-height:1.5; margin:6px 0 0; }
+    .segmented { display:flex; gap:5px; padding:5px; background:#eaf2f2; border-radius:12px; margin-bottom:20px; }
+    .segmented button {
+      flex:1; border:0; border-radius:8px; padding:10px 8px;
+      background:transparent; font-size:12px; font-weight:700; color:#5a7378;
+      transition: all .18s ease;
+    }
+    .segmented button.active {
+      background: white;
+      color: var(--teal-dark);
+      box-shadow: 0 2px 8px rgba(13, 74, 82, 0.1);
+    }
+    .input-wrap { position:relative; }
+    .input-wrap textarea { min-height:210px; padding-bottom:32px; }
+    .counter { position:absolute; right:12px; bottom:10px; color:#8ba3a7; font-size:11px; }
+    .helper { font-size:11px; color:var(--muted); margin:9px 0 18px; line-height:1.5; }
+    .generate { width:100%; padding:13px 16px; }
+    .profile-chip {
+      border:1px solid rgba(13, 148, 136, 0.25);
+      background: var(--gradient-soft);
+      border-radius:99px; padding:6px 11px; font-size:11px;
+      font-weight: 700; color: var(--teal-dark); white-space:nowrap;
+    }
+    .result-panel { min-height:480px; display:flex; flex-direction:column; }
+    .result-actions { display:flex; gap:6px; flex-wrap:wrap; }
+    .result-body { flex:1; display:flex; flex-direction:column; }
+    .empty-state { flex:1; min-height:330px; display:grid; place-items:center; text-align:center; padding:28px; color:var(--muted); }
+    .empty-icon {
+      width:60px; height:60px; border-radius:18px;
+      background: var(--gradient-soft);
+      border: 1px solid rgba(13, 148, 136, 0.18);
+      display:grid; place-items:center; font-size:25px;
+      margin:0 auto 16px; color: var(--teal);
+    }
+    .empty-state strong { display:block; color:var(--text); font-size:15px; margin-bottom:7px; }
+    .result-text {
+      width:100%; min-height:320px; border:1px solid var(--line); border-radius:12px;
+      background:var(--surface-soft); padding:18px; line-height:1.75; white-space:pre-wrap;
+      color:var(--text); font-size:14px;
+    }
+    .result-footer { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:13px; }
+    .status { color:var(--success); font-size:11px; font-weight:700; }
+    .loading { display:flex; align-items:center; justify-content:center; gap:10px; color:var(--muted); min-height:300px; font-weight: 500; }
+    .spinner { width:20px; height:20px; border:2.5px solid #d5e6e6; border-top-color:var(--teal); border-radius:50%; animation:spin .8s linear infinite; }
+    @keyframes spin { to { transform:rotate(360deg); } }
+
+    /* ===== 3. Telas de perfil, ajuda e configuração ===== */
+    .content-card { max-width:900px; padding:28px; }
+    .profile-grid { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:22px 0; }
+    .profile-item { padding:15px; border:1px solid var(--line); border-radius:12px; background:var(--surface-soft); }
+    .profile-item label { display:block; color:var(--teal-dark); font-size:10px; font-weight:800; text-transform:uppercase; letter-spacing:.07em; margin-bottom:7px; }
+    .profile-item p { margin:0; line-height:1.5; font-weight:600; }
+    .profile-item input { padding:9px 10px; font-size:13px; }
+    .profile-item textarea { min-height:72px; padding:9px 10px; font-size:13px; }
+    .profile-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:18px; }
+    .interview-card { max-width:720px; margin:35px auto; padding:32px; }
+    .progress-line { height:7px; background:#e4efef; border-radius:99px; overflow:hidden; margin:15px 0 8px; }
+    .progress-fill { height:100%; background:var(--gradient-primary); transition:width .25s ease; border-radius:99px; }
+    .question-number { color:var(--teal-dark); font-size:12px; font-weight: 700; }
+    .question-title { font-size:22px; line-height:1.3; letter-spacing:-.035em; margin:28px 0 8px; color: var(--text); }
+    .question-help { color:var(--muted); line-height:1.5; margin:0 0 20px; }
+    .interview-input { min-height:125px; }
+    .interview-actions { display:flex; justify-content:space-between; align-items:center; margin-top:22px; }
+    .review-list { display:grid; gap:10px; margin:22px 0; }
+    .review-row { display:grid; grid-template-columns:180px 1fr; gap:14px; padding:13px 15px; background:var(--surface-soft); border: 1px solid var(--line); border-radius:10px; }
+    .review-row strong { font-size:12px; color: var(--teal-dark); }
+    .review-row span { color:var(--text); line-height:1.5; }
+    .notice {
+      background: var(--gradient-soft);
+      border: 1px solid rgba(13, 148, 136, 0.22);
+      padding: 13px 15px; border-radius: 10px; color: #2b4c52;
+      font-size: 12px; line-height: 1.5;
+    }
+    .toast {
+      position:fixed; bottom:22px; right:22px;
+      background: linear-gradient(135deg, #11383d 0%, #0f525c 100%);
+      color:white; padding:12px 18px; border-radius:10px;
+      box-shadow: 0 10px 26px rgba(13, 56, 62, 0.28); z-index:20;
+      font-weight: 500;
+    }
+    .help-list { display:grid; gap:12px; margin-top:20px; }
+    .help-list div { padding:16px; border:1px solid var(--line); border-radius:12px; background: var(--surface-soft); }
+    .help-list strong { display:block; margin-bottom:5px; color: var(--teal-dark); }
+
+    @media (max-width: 900px) {
+      .sidebar { width:190px; flex-basis:190px; }
+      .workspace { grid-template-columns:1fr; }
+      .result-panel { min-height:400px; }
+    }
+    @media (max-width: 620px) {
+      .app-shell { display:block; }
+      .sidebar { position:static; width:100%; height:auto; padding:12px 14px; border-right:0; border-bottom:1px solid var(--line); }
+      .brand { padding:0 5px 12px; }
+      .nav-label, .sidebar-bottom, .sidebar-note { display:none; }
+      .nav { display:flex; gap:4px; }
+      .nav button { flex:1; justify-content:center; padding:9px 5px; font-size:11px; gap:5px; }
+      .nav button.active { box-shadow: inset 0 -2px 0 var(--teal); }
+      .main { padding:22px 14px; }
+      .topbar { margin-bottom:18px; }
+      .page-title { font-size:20px; }
+      .panel, .content-card { padding:17px; }
+      .profile-grid { grid-template-columns:1fr; }
+      .review-row { grid-template-columns:1fr; gap:5px; }
+      .interview-card { margin:12px auto; padding:20px; }
+      .question-title { font-size:20px; }
+      .result-footer { align-items:flex-start; flex-direction:column; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script>
+    /* ===== 1. Dados e estado da aplicação ===== */
+
+    // As respostas ficam nesta lista durante a entrevista.
+    const questions = [
+      { title: "Como você descreveria a personalidade da sua marca?", help: "Pense em características humanas que representam a marca.", placeholder: "Ex.: próxima, inovadora, confiável e bem-humorada..." },
+      { title: "Quem é o público que a marca deseja alcançar?", help: "Descreva as pessoas para quem a marca se comunica.", placeholder: "Ex.: pequenos empreendedores, jovens adultos..." },
+      { title: "Quais são os principais valores da marca?", help: "Liste princípios que orientam decisões e comunicação.", placeholder: "Ex.: transparência, simplicidade, inovação..." },
+      { title: "Como deve ser o tom de voz?", help: "Pense na sensação que a comunicação deve transmitir.", placeholder: "Ex.: acolhedor, confiante, inspirador..." },
+      { title: "Qual estilo de comunicação combina com a marca?", help: "Considere formalidade, ritmo e nível de proximidade.", placeholder: "Ex.: direto, conversacional e objetivo..." },
+      { title: "Que tipo de linguagem a marca prefere?", help: "Indique o nível de simplicidade e formalidade.", placeholder: "Ex.: linguagem simples, sem termos técnicos..." },
+      { title: "Há palavras ou expressões que devem aparecer?", help: "Inclua termos recorrentes, slogans ou expressões próprias.", placeholder: "Ex.: juntos, facilitar, transformar..." },
+      { title: "Quais palavras ou abordagens devem ser evitadas?", help: "Registre termos, clichês ou estilos que não representam a marca.", placeholder: "Ex.: jargões, exageros, promessas absolutas..." },
+      { title: "Como a marca deve se posicionar diante do público?", help: "Descreva o papel que deseja ocupar na relação.", placeholder: "Ex.: especialista acessível, parceira, facilitadora..." },
+      { title: "O que torna a comunicação da marca única?", help: "Resuma o principal diferencial que deve aparecer nos textos.", placeholder: "Ex.: traduzimos assuntos complexos de forma simples..." }
+    ];
+
+    let answers = Array(questions.length).fill("");
+    let questionIndex = 0;
+    let profile = null;
+    let operation = "create";
+    let currentResult = "";
+    let isEditingResult = false;
+    let currentPage = "welcome";
+
+    // Limpa qualquer perfil anterior e mantém os dados apenas na sessão atual.
+    try { localStorage.removeItem("voz-perfil-escrita-v1"); } catch (error) {}
+
+    function saveProfile(data) {
+      profile = data;
+    }
+
+    /* ===== 2. Elementos compartilhados da interface ===== */
+
+    function sidebar(active) {
+      return `
+        <aside class="sidebar">
+          <div class="brand"><span class="brand-mark">V</span> voz.</div>
+          <div class="nav-label">Workspace</div>
+          <nav class="nav" aria-label="Navegação principal">
+            <button class="${active === "workspace" ? "active" : ""}" onclick="navigate('workspace')"><span class="nav-icon">✦</span> Criar Textos</button>
+            <button class="${active === "profile" ? "active" : ""}" onclick="navigate('profile')"><span class="nav-icon">◉</span> Meu Perfil</button>
+            <button class="${active === "help" ? "active" : ""}" onclick="navigate('help')"><span class="nav-icon">?</span> Ajuda</button>
+          </nav>
+          <div class="sidebar-bottom">
+            <nav class="nav"><button onclick="navigate('profile')"><span class="nav-icon">⚙</span> Configurações</button></nav>
+            <p class="sidebar-note">Seu espaço de escrita, alinhado à identidade da sua marca.</p>
+          </div>
+        </aside>`;
+    }
+
+    function layout(content, active, title) {
+      document.getElementById("app").innerHTML = `
+        <div class="app-shell">
+          ${sidebar(active)}
+          <main class="main">
+            <header class="topbar">
+              <div><div class="eyebrow">Assistente de escrita</div><h1 class="page-title">${title}</h1></div>
+              <div class="top-meta">${profile ? "● Perfil de escrita ativo" : "Configuração inicial"}</div>
+            </header>
+            ${content}
+          </main>
+        </div>`;
+    }
+
+    function toast(message) {
+      const el = document.getElementById("toast");
+      el.textContent = message;
+      el.classList.remove("hidden");
+      clearTimeout(toast.timer);
+      toast.timer = setTimeout(() => el.classList.add("hidden"), 2600);
+    }
+
+    function navigate(page) {
+      if (!profile && page !== "help") {
+        toast("Configure seu perfil de escrita para continuar.");
+        renderWelcome();
+        return;
+      }
+      currentPage = page;
+      if (page === "workspace") renderWorkspace();
+      if (page === "profile") renderProfile();
+      if (page === "help") renderHelp();
+    }
+
+    /* ===== 3. Onboarding: entrevista de identidade verbal ===== */
+
+    function renderWelcome() {
+      currentPage = "welcome";
+      document.getElementById("app").innerHTML = `
+        <div class="app-shell">
+          <aside class="sidebar">
+            <div class="brand"><span class="brand-mark">V</span> voz.</div>
+            <div class="nav-label">Comece por aqui</div>
+            <p class="sidebar-note" style="display:block">Vamos conhecer a identidade da sua marca para criar textos mais consistentes.</p>
+          </aside>
+          <main class="main">
+            <div class="interview-card card">
+              <div style="text-align:center"><span class="eyebrow">Configuração inicial · aproximadamente 5 minutos</span></div>
+              <div class="empty-icon" style="margin-top:24px">✎</div>
+              <h1 style="text-align:center;font-size:27px;letter-spacing:-.04em;margin:0 0 10px">Vamos encontrar a voz da sua marca.</h1>
+              <p class="muted" style="text-align:center;line-height:1.6;max-width:480px;margin:0 auto 24px">Responda a 10 perguntas. Com suas respostas, vamos montar um perfil de escrita para orientar os textos criados nesta ferramenta.</p>
+              <div class="notice">Você poderá revisar e ajustar o perfil antes de salvá-lo. Esta demonstração sempre inicia do zero ao recarregar a página.</div>
+              <div style="text-align:center;margin-top:24px"><button class="btn primary" onclick="startInterview()">Configurar identidade verbal →</button></div>
+            </div>
+          </main>
+        </div>`;
+    }
+
+    function startInterview() { questionIndex = 0; renderQuestion(); }
+
+    function handleAnswerKeydown(event) {
+      if (event.key === "Enter" && !event.shiftKey) {
+        event.preventDefault();
+        nextQuestion();
+      }
+    }
+
+    function renderQuestion() {
+      currentPage = "interview";
+      const q = questions[questionIndex];
+      const progress = ((questionIndex + 1) / questions.length) * 100;
+      document.getElementById("app").innerHTML = `
+        <div class="app-shell">
+          <aside class="sidebar"><div class="brand"><span class="brand-mark">V</span> voz.</div><div class="nav-label">Configuração</div><p class="sidebar-note" style="display:block">Entrevista de identidade verbal</p></aside>
+          <main class="main">
+            <div class="interview-card card">
+              <div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><span class="eyebrow">Identidade verbal</span><span class="question-number">${questionIndex + 1} de ${questions.length}</span></div>
+              <div class="progress-line"><div class="progress-fill" style="width:${progress}%"></div></div>
+              <div class="question-title">${q.title}</div>
+              <p class="question-help">${q.help}</p>
+              <textarea id="answerInput" class="interview-input" placeholder="${q.placeholder}" onkeydown="handleAnswerKeydown(event)">${escapeHTML(answers[questionIndex])}</textarea>
+              <div class="interview-actions">
+                <button class="btn" onclick="previousQuestion()" ${questionIndex === 0 ? "disabled" : ""}>← Voltar</button>
+                <span class="muted" style="font-size:11px">Enter para avançar · Shift + Enter para nova linha</span>
+                <button class="btn primary" onclick="nextQuestion()">${questionIndex === questions.length - 1 ? "Concluir entrevista" : "Próxima pergunta →"}</button>
+              </div>
+            </div>
+          </main>
+        </div>`;
+      const input = document.getElementById("answerInput");
+      if (input) {
+        input.focus();
+        input.setSelectionRange(input.value.length, input.value.length);
+      }
+    }
+
+    function storeCurrentAnswer() {
+      answers[questionIndex] = document.getElementById("answerInput").value.trim();
+    }
+    function nextQuestion() {
+      storeCurrentAnswer();
+      if (!answers[questionIndex]) { toast("Preencha sua resposta para continuar."); return; }
+      if (questionIndex < questions.length - 1) { questionIndex++; renderQuestion(); }
+      else renderProfileReview();
+    }
+    function previousQuestion() {
+      storeCurrentAnswer();
+      if (questionIndex > 0) { questionIndex--; renderQuestion(); }
+    }
+
+    // Organiza as respostas em campos que serão usados como perfil de referência.
+    function buildProfile() {
+      const values = answers.map((answer, i) => answer || "Não especificado");
+      return {
+        personality: values[0], audience: values[1], values: values[2],
+        tone: values[3], style: values[4], language: values[5],
+        preferred: values[6], avoid: values[7], positioning: values[8], difference: values[9]
+      };
+    }
+
+    function renderProfileReview() {
+      const draft = buildProfile();
+      const rows = [
+        ["Personalidade da marca", draft.personality], ["Público-alvo", draft.audience],
+        ["Valores", draft.values], ["Tom de voz", draft.tone], ["Estilo de comunicação", draft.style],
+        ["Preferências de linguagem", draft.language], ["Vocabulário preferido", draft.preferred],
+        ["Evitar", draft.avoid], ["Posicionamento", draft.positioning], ["Diferencial", draft.difference]
+      ];
+      document.getElementById("app").innerHTML = `
+        <div class="app-shell"><aside class="sidebar"><div class="brand"><span class="brand-mark">V</span> voz.</div><div class="nav-label">Revisão</div><p class="sidebar-note" style="display:block">Confira as informações antes de salvar.</p></aside>
+        <main class="main"><div class="content-card card" style="margin:25px auto">
+          <div class="eyebrow">Etapa final · revisão</div><h1 class="page-title" style="margin-top:8px">Seu perfil de escrita está pronto.</h1>
+          <p class="panel-sub">Confira o resumo abaixo. Se necessário, volte à entrevista para corrigir suas respostas.</p>
+          <div class="review-list">${rows.map(([label,value]) => `<div class="review-row"><strong>${label}</strong><span>${escapeHTML(value)}</span></div>`).join("")}</div>
+          <div class="profile-actions"><button class="btn" onclick="questionIndex=9;renderQuestion()">← Ajustar respostas</button><button class="btn primary" onclick="approveProfile()">Confirmar e salvar perfil</button></div>
+        </div></main></div>`;
+    }
+
+    function approveProfile() {
+      saveProfile(buildProfile());
+      toast("Perfil salvo com sucesso!");
+      renderWorkspace();
+    }
+
+    /* ===== 4. Workspace de criação e adaptação ===== */
+
+    function renderWorkspace() {
+      currentPage = "workspace";
+      const content = `
+        <section class="workspace">
+          <div class="panel card">
+            <div class="panel-head"><div><h2>Crie ou adapte seus textos</h2><p class="panel-sub">Descreva o que precisa. Seu perfil de escrita será usado como referência.</p></div><span class="profile-chip">● Perfil ativo</span></div>
+            <div class="segmented">
+              <button id="createTab" class="${operation === "create" ? "active" : ""}" onclick="setOperation('create')">✦ Criar novo texto</button>
+              <button id="adaptTab" class="${operation === "adapt" ? "active" : ""}" onclick="setOperation('adapt')">↗ Adaptar existente</button>
+            </div>
+            <label class="field-label" for="promptInput">${operation === "create" ? "O que você deseja criar?" : "Texto original e orientação"}</label>
+            <div class="input-wrap">
+              <textarea id="promptInput" maxlength="3000" placeholder="${operation === "create" ? "Ex.: Crie um post para LinkedIn apresentando um novo serviço..." : "Cole o texto original e descreva como deseja adaptá-lo..."}" oninput="updateGenerateButton()"></textarea>
+              <span class="counter" id="inputCounter">0/3000</span>
+            </div>
+            <p class="helper">${operation === "create" ? "Inclua o formato, o assunto e as informações que precisam aparecer no texto." : "Informe o conteúdo original e o que deve mudar, preservando a mensagem principal."}</p>
+            <button id="generateButton" class="btn primary generate" onclick="generateText()" disabled>✦ Gerar texto</button>
+            <p class="helper" style="margin-bottom:0">Dica: quanto mais contexto você fornecer, mais útil será o resultado.</p>
+          </div>
+          <div class="panel card result-panel">
+            <div class="panel-head"><div><h2>Resultado</h2><p class="panel-sub">O conteúdo gerado aparecerá aqui.</p></div><div class="result-actions" id="resultActions"></div></div>
+            <div class="result-body" id="resultBody">
+              <div class="empty-state"><div><div class="empty-icon">▤</div><strong>Seu texto aparecerá aqui</strong><span>Preencha o campo ao lado e selecione “Gerar texto”.</span></div></div>
+            </div>
+          </div>
+        </section>`;
+      layout(content, "workspace", "Criar ou adaptar textos");
+      updateGenerateButton();
+      if (currentResult) showResult(currentResult);
+    }
+
+    function setOperation(next) {
+      // Ao trocar de operação, limpamos a entrada para evitar misturar instruções.
+      operation = next;
+      currentResult = "";
+      renderWorkspace();
+    }
+
+    function updateGenerateButton() {
+      const field = document.getElementById("promptInput");
+      if (!field) return;
+      const value = field.value;
+      document.getElementById("inputCounter").textContent = `${value.length}/3000`;
+      document.getElementById("generateButton").disabled = value.trim().length === 0;
+    }
+
+    async function generateText() {
+      const prompt = document.getElementById("promptInput").value.trim();
+      if (!prompt) return;
+
+      const resultBody = document.getElementById("resultBody");
+      document.getElementById("resultActions").innerHTML = "";
+      resultBody.innerHTML = `<div class="loading"><span class="spinner"></span> Preparando uma versão alinhada à sua marca...</div>`;
+      document.getElementById("generateButton").disabled = true;
+
+      // Simula o tempo de resposta de uma IA. Substitua esta função por uma chamada ao backend no futuro.
+      await new Promise(resolve => setTimeout(resolve, 1100));
+      currentResult = simulateAI(prompt, operation, profile);
+      isEditingResult = false;
+      showResult(currentResult);
+      document.getElementById("generateButton").disabled = false;
+    }
+
+    // Modo de teste: exibe exatamente o texto informado pelo usuário.
+    function simulateAI(prompt, mode, brandProfile) {
+      return prompt;
+    }
+
+    function showResult(text) {
+      const body = document.getElementById("resultBody");
+      const actions = document.getElementById("resultActions");
+      if (!body || !actions) return;
+      actions.innerHTML = `<button class="btn small" onclick="copyResult()">▢ Copiar</button><button class="btn small" onclick="toggleResultEdit()">${isEditingResult ? "Salvar edição" : "✎ Editar"}</button><button class="btn small" onclick="generateAnother()">↻ Nova versão</button>`;
+      if (isEditingResult) {
+        body.innerHTML = `<textarea id="resultEditor" class="result-text">${escapeHTML(text)}</textarea><div class="result-footer"><span class="muted">Você pode editar livremente o conteúdo.</span><span class="status">Edição ativa</span></div>`;
+      } else {
+        body.innerHTML = `<div class="result-text" id="resultText">${escapeHTML(text)}</div><div class="result-footer"><span class="status">✓ Texto pronto</span><span class="muted">Revise antes de publicar.</span></div>`;
+      }
+    }
+
+    function toggleResultEdit() {
+      if (!isEditingResult) {
+        isEditingResult = true;
+        showResult(currentResult);
+      } else {
+        currentResult = document.getElementById("resultEditor").value;
+        isEditingResult = false;
+        showResult(currentResult);
+        toast("Edição salva nesta sessão.");
+      }
+    }
+
+    async function copyResult() {
+      try {
+        await navigator.clipboard.writeText(currentResult);
+        toast("Texto copiado.");
+      } catch (error) {
+        // Alternativa para navegadores que não permitem Clipboard API.
+        const temp = document.createElement("textarea");
+        temp.value = currentResult; document.body.appendChild(temp);
+        temp.select(); document.execCommand("copy"); temp.remove();
+        toast("Texto copiado.");
+      }
+    }
+
+    function generateAnother() {
+      const prompt = document.getElementById("promptInput")?.value.trim();
+      if (prompt) generateText();
+      else toast("Insira uma solicitação para gerar outra versão.");
+    }
+
+    /* ===== 5. Visualização e edição do perfil ===== */
+
+    function renderProfile() {
+      currentPage = "profile";
+      const fields = [
+        ["personality","Personalidade da marca"], ["audience","Público-alvo"],
+        ["values","Valores"], ["tone","Tom de voz"], ["style","Estilo de comunicação"],
+        ["language","Preferências de linguagem"], ["preferred","Vocabulário preferido"],
+        ["avoid","Termos e abordagens a evitar"], ["positioning","Posicionamento"], ["difference","Diferencial"]
+      ];
+      const content = `<div class="content-card card">
+        <div class="panel-head"><div><h2>Meu perfil de escrita</h2><p class="panel-sub">Estas informações orientam as sugestões de texto da ferramenta.</p></div><span class="profile-chip">● Ativo nesta sessão</span></div>
+        <div class="profile-grid">${fields.map(([key,label]) => `<div class="profile-item"><label for="profile-${key}">${label}</label><textarea id="profile-${key}">${escapeHTML(profile[key] || "")}</textarea></div>`).join("")}</div>
+        <div class="notice">As alterações serão usadas nas próximas gerações durante esta sessão.</div>
+        <div class="profile-actions"><button class="btn" onclick="renderWorkspace()">Cancelar</button><button class="btn primary" onclick="saveEditedProfile()">Salvar alterações</button></div>
+      </div>`;
+      layout(content, "profile", "Meu perfil de escrita");
+    }
+
+    function saveEditedProfile() {
+      const keys = ["personality","audience","values","tone","style","language","preferred","avoid","positioning","difference"];
+      const updated = {};
+      keys.forEach(key => updated[key] = document.getElementById(`profile-${key}`).value.trim());
+      saveProfile(updated);
+      toast("Perfil atualizado.");
+      renderProfile();
+    }
+
+    /* ===== 6. Ajuda e funções utilitárias ===== */
+
+    function renderHelp() {
+      const content = `<div class="content-card card">
+        <h2>Como usar o Voz</h2>
+        <p class="panel-sub">Um guia rápido para começar.</p>
+        <div class="help-list">
+          <div><strong>1. Configure sua identidade verbal</strong><span class="muted">Responda à entrevista para criar um perfil que represente a comunicação da sua marca.</span></div>
+          <div><strong>2. Escolha uma operação</strong><span class="muted">Crie um texto a partir de uma instrução ou adapte um conteúdo que já existe.</span></div>
+          <div><strong>3. Revise o resultado</strong><span class="muted">Edite, copie ou solicite uma nova versão. Sempre revise antes de publicar.</span></div>
+        </div>
+        <p class="notice" style="margin-top:18px">Esta é uma demonstração local. A geração de textos é simulada e não utiliza uma inteligência artificial real. Uma integração futura deve ser feita por meio de um backend seguro.</p>
+      </div>`;
+      layout(content, "help", "Ajuda");
+    }
+
+    // Evita que respostas do usuário sejam interpretadas como HTML.
+    function escapeHTML(value) {
+      return String(value).replace(/[&<>"']/g, char => ({
+        "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#039;"
+      })[char]);
+    }
+
+    /* ===== 7. Inicialização ===== */
+
+    // Inicia sempre na tela inicial de onboarding.
+    renderWelcome();
+  </script>
+</body>
+</html>
