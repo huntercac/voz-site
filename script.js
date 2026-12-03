@@ -100,13 +100,33 @@ function renderWelcome() {
           <h1 style="text-align:center;font-size:27px;letter-spacing:-.04em;margin:0 0 10px">Vamos encontrar a voz da sua marca.</h1>
           <p class="muted" style="text-align:center;line-height:1.6;max-width:480px;margin:0 auto 24px">Responda a 10 perguntas. Com suas respostas, vamos montar um perfil de escrita para orientar os textos criados nesta ferramenta.</p>
           <div class="notice">Você poderá revisar e ajustar o perfil antes de salvá-lo. Esta demonstração sempre inicia do zero ao recarregar a página.</div>
-          <div style="text-align:center;margin-top:24px"><button class="btn primary" onclick="startInterview()">Configurar identidade verbal →</button></div>
+          <div style="display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin-top:24px">
+            <button class="btn primary" onclick="startInterview()">Configurar identidade verbal →</button>
+            <button class="btn" onclick="skipVoiceSetup()">Pular e usar tom sério para advogados</button>
+          </div>
         </div>
       </main>
     </div>`;
 }
 
 function startInterview() { questionIndex = 0; renderQuestion(); }
+
+function skipVoiceSetup() {
+  saveProfile({
+    personality: "Séria, profissional, confiável e responsável.",
+    audience: "Clientes e potenciais clientes de um escritório de advocacia, com diferentes níveis de familiaridade com o Direito.",
+    values: "Ética, precisão, confidencialidade, transparência e responsabilidade.",
+    tone: "Sério, formal, claro e respeitoso, sem ser frio ou alarmista.",
+    style: "Objetivo, estruturado, conciso e fundamentado; explicar termos jurídicos quando necessário.",
+    language: "Português formal, correto e acessível; usar terminologia jurídica com precisão.",
+    preferred: "Orientações claras, explicações contextualizadas e próximos passos quando essas informações forem fornecidas pelo usuário.",
+    avoid: "Promessas de resultado, afirmações jurídicas sem base no contexto, exageros, informalidade excessiva e exposição de dados confidenciais.",
+    positioning: "Advogado especialista e confiável que esclarece possibilidades e limitações sem substituir a análise individual do caso.",
+    difference: "Combina rigor jurídico e linguagem compreensível, sem inventar leis, fatos, citações ou garantias."
+  });
+  renderWorkspace();
+  toast("Perfil jurídico padrão aplicado.");
+}
 
 function handleAnswerKeydown(event) {
   if (event.key === "Enter" && !event.shiftKey) {
