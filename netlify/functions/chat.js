@@ -3,7 +3,8 @@
 // texto gerado pelo Gemini. A chave da API é lida de process.env.Gemini_API_Key
 // e nunca é exposta ao navegador (fica apenas no servidor/Netlify).
 
-const GEMINI_MODEL = "gemini-2.0-flash";
+// Pode ser sobrescrito pela variável de ambiente GEMINI_MODEL (ex.: gemini-2.5-flash).
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
@@ -101,7 +102,10 @@ export default async function handler(req) {
       const detail = await response.text();
       console.error("Erro da API do Gemini:", response.status, detail);
       return jsonResponse(
-        { error: `A API do Gemini retornou um erro (${response.status}). Tente novamente mais tarde.` },
+        {
+          error: `A API do Gemini retornou um erro (${response.status}).`,
+          detail: detail.slice(0, 500),
+        },
         502
       );
     }

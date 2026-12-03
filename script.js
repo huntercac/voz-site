@@ -261,9 +261,14 @@ async function generateText() {
       body: JSON.stringify({ prompt, operation, profile })
     });
 
-    const data = await response.json().catch(() => ({}));
+    const raw = await response.text();
+    let data = {};
+    try { data = raw ? JSON.parse(raw) : {}; } catch (error) { data = {}; }
 
     if (!response.ok) {
+      // Loga o detalhe no console para facilitar o diagnóstico.
+      if (data.detail) console.error("[chat] detalhe do servidor:", data.detail);
+      else if (!data.error) console.error("[chat] resposta do servidor:", raw.slice(0, 500));
       throw new Error(data.error || `Falha ao gerar o texto (${response.status}).`);
     }
     if (!data.result) {
