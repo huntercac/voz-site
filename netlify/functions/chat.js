@@ -3,8 +3,8 @@
 // texto gerado pelo Gemini. A chave da API é lida de process.env.Gemini_API_Key
 // e nunca é exposta ao navegador (fica apenas no servidor/Netlify).
 
-// Pode ser sobrescrito pela variável de ambiente GEMINI_MODEL (ex.: gemini-2.5-flash).
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-2.0-flash";
+// Pode ser sobrescrito pela variável de ambiente GEMINI_MODEL (ex.: gemini-3.8-flash).
+const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
 
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
