@@ -3,12 +3,20 @@
 // texto gerado pelo Gemini. A chave da API é lida de process.env.Gemini_API_Key
 // e nunca é exposta ao navegador (fica apenas no servidor/Netlify).
 
-// Pode ser sobrescrito pela variável de ambiente GEMINI_MODEL (ex.: gemini-3.8-flash).
-const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
-const GEMINI_ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`;
+// Modelos tentados em ordem. O primeiro pode ser sobrescrito pela variável de
+// ambiente GEMINI_MODEL; os demais servem de reserva quando o principal está
+// indisponível (404 = inexistente, 503/429 = sem acesso ou sobrecarregado).
+const GEMINI_MODELS = [
+  process.env.GEMINI_MODEL,
+  "gemini-3.8-flash",
+  "gemini-2.5-flash",
+  "gemini-flash-latest",
+].filter((model, index, list) => Boolean(model) && list.indexOf(model) === index);
 
-// Tempo máximo de espera pela API (o Netlify corta a Function por volta de 10s).
+// Orçamento total da função (o Netlify corta a Function por volta de 10s).
 const REQUEST_TIMEOUT_MS = 8000;
+// Limite por tentativa, para caber mais de um modelo dentro do orçamento.
+const ATTEMPT_TIMEOUT_MS = 5000;
 
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
 const PROFILE_LABELS = {
@@ -91,47 +99,80 @@ export default async function handler(req) {
     generationConfig: { temperature: 0.8 },
   };
 
+  const startedAt = Date.now();
+  const attempts = [];
+
   try {
-    // Aborta antes do timeout do Netlify (10s) para devolver erro claro.
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    for (const model of GEMINI_MODELS) {
+      const remaining = REQUEST_TIMEOUT_MS - (Date.now() - startedAt);
+      if (remaining <= 1000) break;
 
-    let response;
-    try {
-      response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(apiKey)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(geminiPayload),
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
+      // Aborta cada tentativa antes do timeout do Netlify (10s).
+      const controller = new AbortController();
+      const timeoutId = setTimeout(
+        () => controller.abort(),
+        Math.min(ATTEMPT_TIMEOUT_MS, remaining)
+      );
 
-    if (!response.ok) {
+      let response;
+      try {
+        response = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(geminiPayload),
+            signal: controller.signal,
+          }
+        );
+      } catch (error) {
+        if (!error || error.name !== "AbortError") throw error;
+        attempts.push(`${model}: tempo esgotado`);
+        continue;
+      } finally {
+        clearTimeout(timeoutId);
+      }
+
+      if (response.ok) {
+        const data = await response.json();
+        const text = (data?.candidates?.[0]?.content?.parts || [])
+          .map((part) => part?.text || "")
+          .join("")
+          .trim();
+
+        if (!text) {
+          return jsonResponse(
+            { error: "A IA não retornou nenhum texto. Tente reformular a solicitação." },
+            502
+          );
+        }
+
+        return jsonResponse({ result: text });
+      }
+
       const detail = await response.text();
-      console.error("Erro da API do Gemini:", response.status, detail);
-      const friendly =
-        response.status === 503 || response.status === 429
-          ? "O modelo está com alta demanda no momento. Tente novamente em alguns instantes."
-          : `A API do Gemini retornou um erro (${response.status}).`;
-      return jsonResponse({ error: friendly, detail: detail.slice(0, 500) }, 502);
-    }
+      attempts.push(`${model}: ${response.status}`);
+      console.error("Erro da API do Gemini:", model, response.status, detail);
 
-    const data = await response.json();
-    const text = (data?.candidates?.[0]?.content?.parts || [])
-      .map((part) => part?.text || "")
-      .join("")
-      .trim();
+      // 404 = modelo inexistente; 503/429 = indisponível agora → tenta o próximo.
+      if ([404, 503, 429].includes(response.status)) continue;
 
-    if (!text) {
       return jsonResponse(
-        { error: "A IA não retornou nenhum texto. Tente reformular a solicitação." },
+        {
+          error: `A API do Gemini retornou um erro (${response.status}).`,
+          detail: detail.slice(0, 500),
+        },
         502
       );
     }
 
-    return jsonResponse({ result: text });
+    return jsonResponse(
+      {
+        error: "Nenhum modelo do Gemini respondeu. Tente novamente em alguns instantes.",
+        detail: `Modelos tentados → ${attempts.join(" | ") || "nenhuma tentativa executada"}`,
+      },
+      502
+    );
   } catch (error) {
     if (error && error.name === "AbortError") {
       return jsonResponse(
