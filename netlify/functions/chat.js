@@ -3,21 +3,33 @@
 // texto gerado pelo Gemini. A chave da API é lida de process.env.Gemini_API_Key
 // e nunca é exposta ao navegador (fica apenas no servidor/Netlify).
 
+import dns from "node:dns";
+
+// Em algumas redes (o caso é relatado no Brasil) a resolução prefere IPv6 e a
+// conexão trava; forçar IPv4 evita esse travamento.
+try {
+  dns.setDefaultResultOrder("ipv4first");
+} catch {
+  // Ambiente sem suporte: segue com o padrão.
+}
+
 // Modelos tentados em ordem. O primeiro pode ser sobrescrito pela variável de
 // ambiente GEMINI_MODEL; os demais servem de reserva quando o principal está
 // indisponível (404 = inexistente, 503/429 = sem acesso ou sobrecarregado).
+// O gemini-3.5-flash-lite vem antes por responder com raciocínio mínimo, o que
+// cabe no limite de ~10s do Netlify; o gemini-3.8-flash "pensa" e costuma estourar.
 // gemini-2.5-flash e gemini-2.5-pro ficaram de fora: desde 01/12/2026 a Google
 // os redireciona para modelos da família 3.x, então não reduzem a congestão.
 const GEMINI_MODELS = [
   process.env.GEMINI_MODEL,
-  "gemini-3.8-flash",
   "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
 ].filter((model, index, list) => Boolean(model) && list.indexOf(model) === index);
 
 // Orçamento total da função (o Netlify corta a Function por volta de 10s).
-const REQUEST_TIMEOUT_MS = 8000;
+const REQUEST_TIMEOUT_MS = 8500;
 // Limite por tentativa, para caber mais de uma tentativa dentro do orçamento.
-const ATTEMPT_TIMEOUT_MS = 6000;
+const ATTEMPT_TIMEOUT_MS = 4500;
 
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
 const PROFILE_LABELS = {
@@ -112,11 +124,12 @@ export default async function handler(req) {
   const operation = body?.operation === "adapt" ? "adapt" : "create";
   const systemInstruction = buildSystemInstruction(body?.profile, operation);
 
-  // Cada modelo é tentado na API nova (Interactions, recomendada pelo Google) e depois
-  // na API legada (generateContent). Ambas usam a mesma chave e o mesmo guia de redação.
+  // Para cada modelo, tenta primeiro a API clássica (generateContent, que já provou
+  // responder rápido) e depois a nova (Interactions, recomendada pelo Google).
+  // Ambas usam a mesma chave e o mesmo guia de redação.
   const candidates = GEMINI_MODELS.flatMap((model) => [
-    { api: "interactions", model },
     { api: "generateContent", model },
+    { api: "interactions", model },
   ]);
 
   const keyParam = `key=${encodeURIComponent(apiKey)}`;
