@@ -6,17 +6,18 @@
 // Modelos tentados em ordem. O primeiro pode ser sobrescrito pela variável de
 // ambiente GEMINI_MODEL; os demais servem de reserva quando o principal está
 // indisponível (404 = inexistente, 503/429 = sem acesso ou sobrecarregado).
+// gemini-2.5-flash e gemini-2.5-pro ficaram de fora: desde 01/12/2026 a Google
+// os redireciona para modelos da família 3.x, então não reduzem a congestão.
 const GEMINI_MODELS = [
   process.env.GEMINI_MODEL,
   "gemini-3.8-flash",
-  "gemini-2.5-flash",
-  "gemini-flash-latest",
+  "gemini-3.5-flash-lite",
 ].filter((model, index, list) => Boolean(model) && list.indexOf(model) === index);
 
 // Orçamento total da função (o Netlify corta a Function por volta de 10s).
 const REQUEST_TIMEOUT_MS = 8000;
-// Limite por tentativa, para caber mais de um modelo dentro do orçamento.
-const ATTEMPT_TIMEOUT_MS = 5000;
+// Limite por tentativa, para caber mais de uma tentativa dentro do orçamento.
+const ATTEMPT_TIMEOUT_MS = 6000;
 
 // Rótulos usados para montar o guia de redação a partir do perfil do usuário.
 const PROFILE_LABELS = {
@@ -65,6 +66,24 @@ function buildSystemInstruction(profile, operation) {
   return lines.join("\n");
 }
 
+// Extrai o texto final da resposta, considerando as duas APIs possíveis.
+function extractText(api, data) {
+  if (api === "interactions") {
+    // A Interactions API devolve "steps"; só os "model_output" têm o texto final.
+    const steps = Array.isArray(data?.steps) ? data.steps : [];
+    return steps
+      .filter((step) => step?.type === "model_output")
+      .flatMap((step) => (Array.isArray(step?.content) ? step.content : []))
+      .map((part) => (part?.type === "text" ? part.text || "" : ""))
+      .join("")
+      .trim();
+  }
+  return (data?.candidates?.[0]?.content?.parts || [])
+    .map((part) => part?.text || "")
+    .join("")
+    .trim();
+}
+
 export default async function handler(req) {
   if (req.method !== "POST") {
     return jsonResponse({ error: "Método não permitido." }, 405);
@@ -93,17 +112,19 @@ export default async function handler(req) {
   const operation = body?.operation === "adapt" ? "adapt" : "create";
   const systemInstruction = buildSystemInstruction(body?.profile, operation);
 
-  const geminiPayload = {
-    systemInstruction: { parts: [{ text: systemInstruction }] },
-    contents: [{ role: "user", parts: [{ text: prompt }] }],
-    generationConfig: { temperature: 0.8 },
-  };
+  // Cada modelo é tentado na API nova (Interactions, recomendada pelo Google) e depois
+  // na API legada (generateContent). Ambas usam a mesma chave e o mesmo guia de redação.
+  const candidates = GEMINI_MODELS.flatMap((model) => [
+    { api: "interactions", model },
+    { api: "generateContent", model },
+  ]);
 
+  const keyParam = `key=${encodeURIComponent(apiKey)}`;
   const startedAt = Date.now();
   const attempts = [];
 
   try {
-    for (const model of GEMINI_MODELS) {
+    for (const candidate of candidates) {
       const remaining = REQUEST_TIMEOUT_MS - (Date.now() - startedAt);
       if (remaining <= 1000) break;
 
@@ -114,47 +135,52 @@ export default async function handler(req) {
         Math.min(ATTEMPT_TIMEOUT_MS, remaining)
       );
 
+      const request =
+        candidate.api === "interactions"
+          ? {
+              url: `https://generativelanguage.googleapis.com/v1beta/interactions?${keyParam}`,
+              body: {
+                model: candidate.model,
+                input: `${systemInstruction}\n\nSolicitação do usuário:\n${prompt}`,
+              },
+            }
+          : {
+              url: `https://generativelanguage.googleapis.com/v1beta/models/${candidate.model}:generateContent?${keyParam}`,
+              body: {
+                systemInstruction: { parts: [{ text: systemInstruction }] },
+                contents: [{ role: "user", parts: [{ text: prompt }] }],
+              },
+            };
+
+      const rotulo = `${candidate.api}/${candidate.model}`;
       let response;
       try {
-        response = await fetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(geminiPayload),
-            signal: controller.signal,
-          }
-        );
+        response = await fetch(request.url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(request.body),
+          signal: controller.signal,
+        });
       } catch (error) {
         if (!error || error.name !== "AbortError") throw error;
-        attempts.push(`${model}: tempo esgotado`);
+        attempts.push(`${rotulo}: tempo esgotado`);
         continue;
       } finally {
         clearTimeout(timeoutId);
       }
 
       if (response.ok) {
-        const data = await response.json();
-        const text = (data?.candidates?.[0]?.content?.parts || [])
-          .map((part) => part?.text || "")
-          .join("")
-          .trim();
-
-        if (!text) {
-          return jsonResponse(
-            { error: "A IA não retornou nenhum texto. Tente reformular a solicitação." },
-            502
-          );
-        }
-
-        return jsonResponse({ result: text });
+        const text = extractText(candidate.api, await response.json());
+        if (text) return jsonResponse({ result: text });
+        attempts.push(`${rotulo}: resposta sem texto`);
+        continue;
       }
 
       const detail = await response.text();
-      attempts.push(`${model}: ${response.status}`);
-      console.error("Erro da API do Gemini:", model, response.status, detail);
+      attempts.push(`${rotulo}: ${response.status}`);
+      console.error("Erro da API do Gemini:", rotulo, response.status, detail);
 
-      // 404 = modelo inexistente; 503/429 = indisponível agora → tenta o próximo.
+      // 404 = inexistente; 503/429 = indisponível agora → tenta o próximo.
       if ([404, 503, 429].includes(response.status)) continue;
 
       return jsonResponse(
@@ -169,7 +195,7 @@ export default async function handler(req) {
     return jsonResponse(
       {
         error: "Nenhum modelo do Gemini respondeu. Tente novamente em alguns instantes.",
-        detail: `Modelos tentados → ${attempts.join(" | ") || "nenhuma tentativa executada"}`,
+        detail: `Tentativas → ${attempts.join(" | ") || "nenhuma tentativa executada"}`,
       },
       502
     );
